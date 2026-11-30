@@ -12,7 +12,7 @@ from modules import cubic_pureflow_module as cpfm
 import matplotlib.pyplot as plt
 
 DATA_DIR = pathlib.Path(__file__).resolve().parents[2] / "experimental_data" / "general_fusion_2025"
-COLUMN_NAMES = ["LCFS / a", "J_phi (MA / m^2)"]
+COLUMN_NAMES = ["r / a", "J_phi (MA / m^2)"]
 
 general_fusion_2025_data = {
     csv_path.stem: pd.read_csv(csv_path, header=None, names=COLUMN_NAMES)
@@ -47,11 +47,11 @@ def extract_toroidal_current_points(data_dict):
         edge_point = df.loc[edge_idx]
         
         # Front base: furthest LCFS (maximum LCFS / a)
-        front_idx = df["LCFS / a"].idxmax()
+        front_idx = df["r / a"].idxmax()
         front_base = df.loc[front_idx]
         
         # Wake base: closest LCFS (minimum LCFS / a)
-        wake_idx = df["LCFS / a"].idxmin()
+        wake_idx = df["r / a"].idxmin()
         wake_base = df.loc[wake_idx]
         
         current_points[shot_name] = {
@@ -65,6 +65,8 @@ def extract_toroidal_current_points(data_dict):
 
 # Extract current density points for all shots
 toroidal_current_points = extract_toroidal_current_points(general_fusion_2025_data)
+
+print(toroidal_current_points)
 
 # Minor radius, a, is given as a range
 a_min = 0.3
@@ -82,3 +84,9 @@ Tp_max = 500 * cnst.eV_to_K
 num_Tp = 10
 Tp_vec = np.linspace(Tp_min, Tp_max, num_Tp)
 
+for shot_name in toroidal_current_points.keys(): 
+    for minor_radius in a_vec:
+        # Calculate pinch radius for front and wake regions
+        rp_front = minor_radius * np.abs((toroidal_current_points[shot_name]['front_base']['r / a'] - toroidal_current_points[shot_name]['edge_point']['r / a']))
+        rp_wake = minor_radius * np.abs((toroidal_current_points[shot_name]['wake_base']['r / a'] - toroidal_current_points[shot_name]['edge_point']['r / a']))
+        print(f"Shot: {shot_name}, Minor radius: {minor_radius}, rp_front: {rp_front}, rp_wake: {rp_wake}")
