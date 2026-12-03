@@ -95,10 +95,15 @@ radial_col, current_col = COLUMN_NAMES
 lowest_front_rrmse_dict = {}
 num_accepted_front_roots_dict = {}
 
+lowest_wake_rrmse_dict = {}
+num_accepted_wake_roots_dict = {}
+
 front_threshold_Tp_dict = {}
+wake_threshold_Tp_dict = {}
 
 for shot_name, points in toroidal_current_points.items():
     accepted_front_roots = 0
+    accepted_wake_roots = 0
 
     edge_point = points["edge_point"]
     front_base = points["front_base"]
@@ -106,40 +111,53 @@ for shot_name, points in toroidal_current_points.items():
 
     data = general_fusion_2025_data[shot_name].sort_values('r / a')
 
-    x_front_base = front_base['r / a']
-    x_edge = edge_point['r / a']
+    x_front_base = front_base[radial_col]
+    x_edge = edge_point[radial_col]
+    x_wake_base = wake_base[radial_col]
 
-    front_data = data.loc[data['r / a'].between(x_edge, x_front_base)] 
+    front_data = data.loc[data[radial_col].between(x_edge, x_front_base)] 
     x_front_data = front_data[radial_col].to_numpy()
     j_front_data = front_data[current_col].to_numpy()
+    
+    wake_data = data.loc[data[radial_col].between(x_wake_base, x_edge)]
+    x_wake_data = wake_data[radial_col].to_numpy()
+    j_wake_data = wake_data[current_col].to_numpy()
 
-    j_edge_front = 1e6 * edge_point[current_col] # MA / m^2 -> A / m^2
+    j_edge = 1e6 * edge_point[current_col] # MA / m^2 -> A / m^2
     j_core_front = 1e6 * front_base[current_col] # " "
+    j_core_wake = 1e6 * wake_base[current_col] # " "
 
     lowest_front_rrmse = np.inf
+    lowest_wake_rrmse = np.inf
 
     # The minimum edge temperature needed for this to admit a valid positive bulk root (real + non-negative)
     rp_front_min = a_min * (x_front_base - x_edge)
-    Tp_threshold_front = 16 * cnst.mu0 * rp_front_min**2 * (j_edge_front - j_core_front)**2 / (27 * cnst.kB * n0_max)         
+    Tp_threshold_front = 16 * cnst.mu0 * rp_front_min**2 * (j_edge - j_core_front)**2 / (27 * cnst.kB * n0_max)         
     front_threshold_Tp_dict[shot_name] = Tp_threshold_front 
+
+    rp_wake_min = a_min * (x_edge - x_wake_base)
+    Tp_threshold_wake = 16 * cnst.mu0 * rp_wake_min**2 * (j_edge - j_core_wake)**2 / (27 * cnst.kB * n0_max)         
+    wake_threshold_Tp_dict[shot_name] = Tp_threshold_wake 
     
     for minor_radius in a_vec:
         rp_front = minor_radius * (x_front_base - x_edge)
         rp_wake = minor_radius * (edge_point[radial_col] - wake_base[radial_col])
 
-
         r_front = np.linspace(0, rp_front, num_r)
         r_front_data = minor_radius * (x_front_base - x_front_data)
+
         r_wake = np.linspace(0, rp_wake, num_r)
+        r_wake_data = minor_radius * (x_wake_data - x_wake_base)
 
         for n0 in n0_vec:
 
             u0_front = j_core_front / (cnst.q_e * n0)
-            uedge_front = j_edge_front / (cnst.q_e * n0)
+            u0_wake = j_core_wake / (cnst.q_e * n0)  
+            uedge = j_edge / (cnst.q_e * n0)
 
             for Tp in Tp_vec: 
                 uz0_front_roots = cpfm.root_solve_chi2_posbulk(
-                    uedge_front, u0_front, n0, rp_front, Tp
+                    uedge, u0_front, n0, rp_front, Tp
                 )
                 for root in uz0_front_roots:
                     if not np.isfinite(root) or abs(root.imag) > 1e-6:
@@ -156,8 +174,30 @@ for shot_name, points in toroidal_current_points.items():
                     accepted_front_roots += 1
                     if rrmse_front_pct < lowest_front_rrmse:
                         lowest_front_rrmse = rrmse_front_pct
+
+                uz0_wake_roots = cpfm.root_solve_chi2_posbulk(
+                    uedge, u0_wake, n0, rp_wake, Tp
+                )
+                for root in uz0_wake_roots:
+                    if not np.isfinite(root) or abs(root.imag) > 1e-6:
+                        continue
+                    uz0 = root.real
+                    if uz0 <= 0:
+                        continue
+                    C_wake = cpfm.cbt(n0, uz0, rp_wake, Tp)
+                    u_wake_soln = cpfm.uz_chi2cubic_posbulk(C_wake, uz0, u0_wake, r_wake)
+                    j_wake_soln = cnst.q_e * n0 * u_wake_soln / 1e6
+                    j_wake_interp = np.interp(r_wake_data, r_wake, j_wake_soln)
+                    rmse_wake = np.sqrt(np.mean((j_wake_interp - j_wake_data)**2))
+                    rrmse_wake_pct = 100 * rmse_wake / np.ptp(j_wake_data)
+                    accepted_wake_roots += 1
+                    if rrmse_wake_pct < lowest_wake_rrmse:
+                        lowest_wake_rrmse = rrmse_wake_pct
+
     lowest_front_rrmse_dict[shot_name] = lowest_front_rrmse
     num_accepted_front_roots_dict[shot_name] = accepted_front_roots
+    lowest_wake_rrmse_dict[shot_name] = lowest_wake_rrmse
+    num_accepted_wake_roots_dict[shot_name] = accepted_wake_roots
 
 for shot_name, lowest_rrmse in lowest_front_rrmse_dict.items():
     print(f"Lowest rrmse for front sweep to shot {shot_name} is {lowest_rrmse}")
@@ -166,4 +206,13 @@ for shot_name, accepted_front_roots in num_accepted_front_roots_dict.items():
     print(f"Number of front roots that were real and positive for shot: {shot_name} is {accepted_front_roots}")
 
 for shot_name, Tp_threshold_front in front_threshold_Tp_dict.items():
-    print(f"Threshold Tp for shot: {shot_name} is {Tp_threshold_front * cnst.K_to_eV} [eV]")
+    print(f"Threshold front Tp for shot: {shot_name} is {Tp_threshold_front * cnst.K_to_eV} [eV]")
+
+for shot_name, lowest_rrmse in lowest_wake_rrmse_dict.items():
+    print(f"Lowest rrmse for wake sweep to shot {shot_name} is {lowest_rrmse}")
+
+for shot_name, accepted_wake_roots in num_accepted_wake_roots_dict.items():
+    print(f"Number of wake roots that were real and positive for shot: {shot_name} is {accepted_front_roots}")
+
+for shot_name, Tp_threshold_wake in wake_threshold_Tp_dict.items():
+    print(f"Threshold wake Tp for  shot: {shot_name} is {Tp_threshold_front * cnst.K_to_eV} [eV]")
