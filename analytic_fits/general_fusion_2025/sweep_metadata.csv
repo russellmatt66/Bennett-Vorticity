@@ -1,0 +1,2 @@
+sweep_dimensions,grid_shape,grid_points_per_shot_per_region,num_shots,regions,num_r,a_min_m,a_max_m,num_a,n0_min_m3,n0_max_m3,num_n0,Tp_min_eV,Tp_max_eV,num_Tp,Tp_definition,root_filter,fit_metric
+3,10x10x10,1000,6,"front,wake",1000,0.3,0.4,10,2e+19,6e+19,10,200.0,1000.0,10,total edge temperature (Te + Ti),"finite, abs(imag) <= 1e-6, real > 0",100 * RMSE / regional experimental current range

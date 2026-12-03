@@ -101,6 +101,12 @@ num_accepted_wake_roots_dict = {}
 front_threshold_Tp_dict = {}
 wake_threshold_Tp_dict = {}
 
+front_best_soln_dict = {}
+front_all_soln_dict = {}
+
+wake_best_soln_dict = {}
+wake_all_soln_dict = {}
+
 for shot_name, points in toroidal_current_points.items():
     accepted_front_roots = 0
     accepted_wake_roots = 0
@@ -172,8 +178,22 @@ for shot_name, points in toroidal_current_points.items():
                     rmse_front = np.sqrt(np.mean((j_front_interp - j_front_data) ** 2))
                     rrmse_front_pct = 100 * rmse_front / np.ptp(j_front_data)
                     accepted_front_roots += 1
+                    front_solution = {                            
+                            "minor_radius_m": minor_radius,
+                            "rp_m": rp_front,
+                            "num_r": num_r,
+                            "n0_m3": n0,
+                            "Tp_K": Tp,
+                            "u0_m_s": u0_front,
+                            "uz0_m_s": uz0,
+                            "C_m": C_front,
+                            "x_base": x_front_base,  # r / a at the front base
+                            "rrmse_pct": rrmse_front_pct,
+                            }
+                    front_all_soln_dict.setdefault(shot_name, []).append(front_solution)
                     if rrmse_front_pct < lowest_front_rrmse:
                         lowest_front_rrmse = rrmse_front_pct
+                        front_best_soln_dict.setdefault(shot_name, []).append(front_solution)
 
                 uz0_wake_roots = cpfm.root_solve_chi2_posbulk(
                     uedge, u0_wake, n0, rp_wake, Tp
@@ -191,8 +211,22 @@ for shot_name, points in toroidal_current_points.items():
                     rmse_wake = np.sqrt(np.mean((j_wake_interp - j_wake_data)**2))
                     rrmse_wake_pct = 100 * rmse_wake / np.ptp(j_wake_data)
                     accepted_wake_roots += 1
+                    wake_solution = {                            
+                            "minor_radius_m": minor_radius,
+                            "rp_m": rp_wake,
+                            "num_r": num_r,
+                            "n0_m3": n0,
+                            "Tp_K": Tp,
+                            "u0_m_s": u0_wake,
+                            "uz0_m_s": uz0,
+                            "C_m": C_wake,
+                            "x_base": x_wake_base,  # r / a at the front base
+                            "rrmse_pct": rrmse_wake_pct,
+                            }
+                    wake_all_soln_dict.setdefault(shot_name, []).append(wake_solution)
                     if rrmse_wake_pct < lowest_wake_rrmse:
                         lowest_wake_rrmse = rrmse_wake_pct
+                        wake_best_soln_dict.setdefault(shot_name, []).append(wake_solution)
 
     lowest_front_rrmse_dict[shot_name] = lowest_front_rrmse
     num_accepted_front_roots_dict[shot_name] = accepted_front_roots
@@ -216,3 +250,75 @@ for shot_name, accepted_wake_roots in num_accepted_wake_roots_dict.items():
 
 for shot_name, Tp_threshold_wake in wake_threshold_Tp_dict.items():
     print(f"Threshold wake Tp for  shot: {shot_name} is {Tp_threshold_front * cnst.K_to_eV} [eV]")
+
+SOLN_DIR = pathlib.Path(__file__).resolve().parents[2] / "analytic_fits" / "general_fusion_2025"
+SOLN_DIR.mkdir(parents=True, exist_ok=True)
+
+front_best_path = SOLN_DIR / "front_best_solns.csv"
+front_all_path = SOLN_DIR / "front_all_solns.csv"
+wake_best_path = SOLN_DIR / "wake_best_solns.csv"
+wake_all_path = SOLN_DIR / "wake_all_solns.csv"
+
+print(f"Saving best front solutions...")
+front_best_soln_df = pd.DataFrame([
+    {"shot_name": shot_name, **solution}
+    for shot_name, solutions in front_best_soln_dict.items()
+    for solution in solutions
+])
+front_best_soln_df.to_csv(front_best_path, mode="w", index=False)
+print(f"Best front solutions saved to: {front_best_path}")
+
+print(f"Saving all front solutions...")
+front_all_soln_df = pd.DataFrame([
+    {"shot_name": shot_name, **solution}
+    for shot_name, solutions in front_all_soln_dict.items()
+    for solution in solutions
+])
+front_all_soln_df.to_csv(front_all_path, mode="w", index=False)
+print(f"Best front solutions saved to: {front_all_path}")
+
+print(f"Saving best wake solutions...")
+wake_best_soln_df = pd.DataFrame([
+    {"shot_name": shot_name, **solution}
+    for shot_name, solutions in wake_best_soln_dict.items()
+    for solution in solutions
+])
+wake_best_soln_df.to_csv(wake_best_path, mode="w", index=False)
+print(f"Wake solutions saved to: {wake_best_path}")
+
+print(f"Saving all wake solutions...")
+wake_all_soln_df = pd.DataFrame([
+    {"shot_name": shot_name, **solution}
+    for shot_name, solutions in wake_all_soln_dict.items()
+    for solution in solutions
+])
+wake_all_soln_df.to_csv(wake_all_path, mode="w", index=False)
+print(f"Wake solutions saved to: {wake_all_path}")
+
+print(f"Saving sweep metadata")
+num_grid_points = len(a_vec) * len(n0_vec) * len(Tp_vec)
+
+sweep_metadata = {
+    "sweep_dimensions": 3,
+    "grid_shape": f"{len(a_vec)}x{len(n0_vec)}x{len(Tp_vec)}",
+    "grid_points_per_shot_per_region": num_grid_points,
+    "num_shots": len(toroidal_current_points),
+    "regions": "front,wake",
+    "num_r": num_r,
+    "a_min_m": np.min(a_vec),
+    "a_max_m": np.max(a_vec),
+    "num_a": len(a_vec),
+    "n0_min_m3": np.min(n0_vec),
+    "n0_max_m3": np.max(n0_vec),
+    "num_n0": len(n0_vec),
+    "Tp_min_eV": np.min(Tp_vec) / cnst.eV_to_K,
+    "Tp_max_eV": np.max(Tp_vec) / cnst.eV_to_K,
+    "num_Tp": len(Tp_vec),
+    "Tp_definition": "total edge temperature (Te + Ti)",
+    "root_filter": "finite, abs(imag) <= 1e-6, real > 0",
+    "fit_metric": "100 * RMSE / regional experimental current range",
+}
+
+metadata_path = SOLN_DIR / "sweep_metadata.csv"
+pd.DataFrame([sweep_metadata]).to_csv(metadata_path, mode="w", index=False)
+print(f"Sweep metadata saved to: {metadata_path}")
