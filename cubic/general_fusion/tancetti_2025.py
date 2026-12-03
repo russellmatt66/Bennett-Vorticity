@@ -1,3 +1,7 @@
+'''
+Modelling of Figure 10 data with Bennett-Shumlak-Hartman vortices
+'''
+
 import sys
 import pathlib
 # ensure project root is on sys.path so the sibling `modules` package is importable
@@ -79,8 +83,9 @@ n0_max = 6e19
 num_n0 = 10
 n0_vec = np.linspace(n0_min, n0_max, num_n0)
 
-Tp_min = 100 * cnst.eV_to_K
-Tp_max = 500 * cnst.eV_to_K
+# Te ~ Ti = 100 - 500 eV Tancetti 2025 Table 1.
+Tp_min = 200 * cnst.eV_to_K
+Tp_max = 1000 * cnst.eV_to_K
 num_Tp = 10
 Tp_vec = np.linspace(Tp_min, Tp_max, num_Tp)
 
@@ -89,6 +94,8 @@ radial_col, current_col = COLUMN_NAMES
 
 lowest_front_rrmse_dict = {}
 num_accepted_front_roots_dict = {}
+
+front_threshold_Tp_dict = {}
 
 for shot_name, points in toroidal_current_points.items():
     accepted_front_roots = 0
@@ -110,15 +117,23 @@ for shot_name, points in toroidal_current_points.items():
     j_core_front = 1e6 * front_base[current_col] # " "
 
     lowest_front_rrmse = np.inf
+
+    # The minimum edge temperature needed for this to admit a valid positive bulk root (real + non-negative)
+    rp_front_min = a_min * (x_front_base - x_edge)
+    Tp_threshold_front = 16 * cnst.mu0 * rp_front_min**2 * (j_edge_front - j_core_front)**2 / (27 * cnst.kB * n0_max)         
+    front_threshold_Tp_dict[shot_name] = Tp_threshold_front 
+    
     for minor_radius in a_vec:
         rp_front = minor_radius * (x_front_base - x_edge)
         rp_wake = minor_radius * (edge_point[radial_col] - wake_base[radial_col])
+
 
         r_front = np.linspace(0, rp_front, num_r)
         r_front_data = minor_radius * (x_front_base - x_front_data)
         r_wake = np.linspace(0, rp_wake, num_r)
 
         for n0 in n0_vec:
+
             u0_front = j_core_front / (cnst.q_e * n0)
             uedge_front = j_edge_front / (cnst.q_e * n0)
 
@@ -150,4 +165,5 @@ for shot_name, lowest_rrmse in lowest_front_rrmse_dict.items():
 for shot_name, accepted_front_roots in num_accepted_front_roots_dict.items():
     print(f"Number of front roots that were real and positive for shot: {shot_name} is {accepted_front_roots}")
 
-    
+for shot_name, Tp_threshold_front in front_threshold_Tp_dict.items():
+    print(f"Threshold Tp for shot: {shot_name} is {Tp_threshold_front * cnst.K_to_eV} [eV]")
